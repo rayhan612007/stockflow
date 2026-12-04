@@ -1,0 +1,301 @@
+import {
+  addProduct,
+  editProduct,
+  findProducts,
+  getProduct,
+  listCategories,
+  removeProduct,
+} from '../productService.js';
+import { subscribe } from '../state.js';
+import { escapeHtml, formatCurrency, showToast } from '../utils.js';
+
+function stockBadge(product) {
+  if (product.stock === 0) {
+    return '<span class="badge badge-danger">Out of stock</span>';
+  }
+  if (product.stock <= product.lowStockThreshold) {
+    return `<span class="badge badge-warning">Low &middot; ${product.stock}</span>`;
+  }
+  return `<span class="badge badge-ok">In stock &middot; ${product.stock}</span>`;
+}
+
+function productRow(product) {
+  return `
+    <tr>
+      <td>
+        <div class="product-cell">
+          <strong>${escapeHtml(product.name)}</strong>
+          <span class="sku">${escapeHtml(product.sku)}</span>
+        </div>
+      </td>
+      <td><span class="badge badge-neutral">${escapeHtml(product.category)}</span></td>
+      <td class="align-right">${formatCurrency(product.price)}</td>
+      <td class="align-right">${stockBadge(product)}</td>
+      <td class="align-right">
+        <div class="row-actions">
+          <button class="btn btn-ghost btn-sm" type="button" data-action="edit" data-id="${product.id}">Edit</button>
+          <button class="btn btn-danger btn-sm" type="button" data-action="delete" data-id="${product.id}">Delete</button>
+        </div>
+      </td>
+    </tr>
+  `;
+}
+
+export function mountProducts(root) {
+  if (!root) return;
+
+  root.innerHTML = `
+    <div class="section-heading">
+      <div>
+        <h1>Products</h1>
+        <p class="muted">Add, edit and organize your catalog.</p>
+      </div>
+      <button class="btn btn-primary" type="button" data-action="add">Add product</button>
+    </div>
+
+    <div class="toolbar">
+      <div class="field grow">
+        <label for="product-search">Search</label>
+        <input id="product-search" class="input" type="search" placeholder="Search by name or SKU..." autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="product-category">Category</label>
+        <select id="product-category" class="input"></select>
+      </div>
+      <div class="field">
+        <label for="product-sort">Sort by</label>
+        <select id="product-sort" class="input">
+          <option value="name">Name</option>
+          <option value="price">Price</option>
+          <option value="stock">Stock</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="product-direction">Order</label>
+        <select id="product-direction" class="input">
+          <option value="asc">Ascending</option>
+          <option value="desc">Descending</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card table-card">
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Category</th>
+              <th class="align-right">Price</th>
+              <th class="align-right">Stock</th>
+              <th class="align-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="product-rows"></tbody>
+        </table>
+      </div>
+      <p id="product-empty" class="empty-state" hidden>No products match your filters.</p>
+    </div>
+
+    <dialog id="product-dialog" class="dialog">
+      <form id="product-form" method="dialog" novalidate>
+        <header class="dialog-head">
+          <h2 id="dialog-title">Add product</h2>
+          <button class="icon-btn" type="button" data-action="close" aria-label="Close">&times;</button>
+        </header>
+        <div class="dialog-body">
+          <p id="form-error" class="form-error" hidden></p>
+          <div class="form-grid">
+            <div class="field span-2">
+              <label for="f-name">Name</label>
+              <input id="f-name" name="name" class="input" type="text" />
+              <span class="field-error" data-error="name"></span>
+            </div>
+            <div class="field">
+              <label for="f-sku">SKU</label>
+              <input id="f-sku" name="sku" class="input" type="text" />
+              <span class="field-error" data-error="sku"></span>
+            </div>
+            <div class="field">
+              <label for="f-category">Category</label>
+              <input id="f-category" name="category" class="input" type="text" list="category-options" />
+              <datalist id="category-options"></datalist>
+              <span class="field-error" data-error="category"></span>
+            </div>
+            <div class="field">
+              <label for="f-price">Price</label>
+              <input id="f-price" name="price" class="input" type="number" min="0" step="0.01" />
+              <span class="field-error" data-error="price"></span>
+            </div>
+            <div class="field">
+              <label for="f-stock">Stock</label>
+              <input id="f-stock" name="stock" class="input" type="number" min="0" step="1" />
+              <span class="field-error" data-error="stock"></span>
+            </div>
+            <div class="field">
+              <label for="f-threshold">Low-stock threshold</label>
+              <input id="f-threshold" name="lowStockThreshold" class="input" type="number" min="0" step="1" />
+              <span class="field-error" data-error="lowStockThreshold"></span>
+            </div>
+          </div>
+        </div>
+        <footer class="dialog-actions">
+          <button class="btn btn-ghost" type="button" data-action="close">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save product</button>
+        </footer>
+      </form>
+    </dialog>
+  `;
+
+  const searchInput = root.querySelector('#product-search');
+  const categorySelect = root.querySelector('#product-category');
+  const sortSelect = root.querySelector('#product-sort');
+  const directionSelect = root.querySelector('#product-direction');
+  const rows = root.querySelector('#product-rows');
+  const empty = root.querySelector('#product-empty');
+  const dialog = root.querySelector('#product-dialog');
+  const form = root.querySelector('#product-form');
+  const formError = root.querySelector('#form-error');
+  const dialogTitle = root.querySelector('#dialog-title');
+  const categoryOptions = root.querySelector('#category-options');
+
+  let editingId = null;
+
+  const field = (name) => form.elements.namedItem(name);
+
+  function currentFilters() {
+    return {
+      search: searchInput.value,
+      category: categorySelect.value,
+      sortBy: sortSelect.value,
+      direction: directionSelect.value,
+    };
+  }
+
+  function renderCategories() {
+    const categories = listCategories();
+    const current = categorySelect.value || 'All';
+
+    categorySelect.innerHTML = ['All', ...categories]
+      .map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`)
+      .join('');
+    categorySelect.value =
+      current === 'All' || categories.includes(current) ? current : 'All';
+
+    categoryOptions.innerHTML = categories
+      .map((category) => `<option value="${escapeHtml(category)}"></option>`)
+      .join('');
+  }
+
+  function renderRows() {
+    const products = findProducts(currentFilters());
+    empty.hidden = products.length > 0;
+    rows.innerHTML = products.map(productRow).join('');
+  }
+
+  function clearErrors() {
+    formError.hidden = true;
+    formError.textContent = '';
+    form.querySelectorAll('[data-error]').forEach((node) => {
+      node.textContent = '';
+    });
+  }
+
+  function showErrors(result) {
+    Object.entries(result.errors || {}).forEach(([name, message]) => {
+      const node = form.querySelector(`[data-error="${name}"]`);
+      if (node) node.textContent = message;
+    });
+    formError.textContent = result.error || 'Please fix the highlighted fields.';
+    formError.hidden = false;
+  }
+
+  function openDialog(product = null) {
+    editingId = product ? product.id : null;
+    dialogTitle.textContent = product ? 'Edit product' : 'Add product';
+    form.reset();
+    clearErrors();
+
+    if (product) {
+      field('name').value = product.name;
+      field('sku').value = product.sku;
+      field('category').value = product.category;
+      field('price').value = product.price;
+      field('stock').value = product.stock;
+      field('lowStockThreshold').value = product.lowStockThreshold;
+    }
+
+    dialog.showModal();
+    field('name').focus();
+  }
+
+  function closeDialog() {
+    dialog.close();
+  }
+
+  function submitForm(event) {
+    event.preventDefault();
+    clearErrors();
+
+    const input = {
+      name: field('name').value,
+      sku: field('sku').value,
+      category: field('category').value,
+      price: field('price').value,
+      stock: field('stock').value,
+      lowStockThreshold: field('lowStockThreshold').value,
+    };
+
+    const result = editingId ? editProduct(editingId, input) : addProduct(input);
+    if (!result.ok) {
+      showErrors(result);
+      return;
+    }
+
+    dialog.close();
+    showToast(editingId ? 'Product updated.' : 'Product added.');
+  }
+
+  function handleRowAction(event) {
+    const button = event.target.closest('button[data-action]');
+    if (!button) return;
+
+    const product = getProduct(button.dataset.id);
+    if (!product) return;
+
+    if (button.dataset.action === 'edit') {
+      openDialog(product);
+      return;
+    }
+
+    if (button.dataset.action === 'delete') {
+      if (!window.confirm(`Delete "${product.name}"? This cannot be undone.`)) return;
+      const result = removeProduct(product.id);
+      showToast(result.ok ? 'Product deleted.' : result.error, result.ok ? 'success' : 'error');
+    }
+  }
+
+  root.querySelector('[data-action="add"]').addEventListener('click', () => openDialog());
+  root
+    .querySelectorAll('[data-action="close"]')
+    .forEach((button) => button.addEventListener('click', closeDialog));
+
+  [searchInput, categorySelect, sortSelect, directionSelect].forEach((control) => {
+    control.addEventListener('input', renderRows);
+    control.addEventListener('change', renderRows);
+  });
+
+  form.addEventListener('submit', submitForm);
+  rows.addEventListener('click', handleRowAction);
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) closeDialog();
+  });
+
+  subscribe(() => {
+    renderCategories();
+    renderRows();
+  });
+
+  renderCategories();
+  renderRows();
+}

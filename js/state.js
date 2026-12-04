@@ -4,6 +4,7 @@ import {
   saveState,
 } from './storage.js';
 import { formatCurrency, generateId, nowISO, roundCurrency } from './utils.js';
+import { validateProduct } from './validators.js';
 
 export const ORDER_STATUSES = ['Pending', 'Processing', 'Shipped', 'Completed', 'Cancelled'];
 
@@ -53,39 +54,20 @@ function findProduct(id) {
   return state.products.find((product) => product.id === id);
 }
 
-function cleanProduct(data) {
-  const name = String(data.name || '').trim();
-  const sku = String(data.sku || '').trim().toUpperCase();
-  const category = String(data.category || '').trim();
-  const price = Number(data.price);
-  const stock = Number(data.stock);
-  const lowStockThreshold = Number(data.lowStockThreshold);
-
-  if (!name || !sku || !category) throw new Error('Name, SKU and category are required.');
-  if (!Number.isFinite(price) || price < 0) throw new Error('Price must be zero or more.');
-  if (!Number.isInteger(stock) || stock < 0) throw new Error('Stock must be a whole number of zero or more.');
-  if (!Number.isInteger(lowStockThreshold) || lowStockThreshold < 0) {
-    throw new Error('Low-stock threshold must be a whole number of zero or more.');
-  }
-
-  return { name, sku, category, price: roundCurrency(price), stock, lowStockThreshold };
-}
-
-function assertUniqueSku(sku, ignoreId = null) {
-  const exists = state.products.some(
-    (product) => product.id !== ignoreId && product.sku === sku,
-  );
-  if (exists) throw new Error(`SKU "${sku}" is already used by another product.`);
+function requireValidProduct(input, ignoreId = null) {
+  const result = validateProduct(input, state.products, ignoreId);
+  if (!result.valid) throw new Error(Object.values(result.errors)[0]);
+  return result.values;
 }
 
 export function createProduct(data = {}) {
-  const fields = cleanProduct(data);
-  assertUniqueSku(fields.sku);
+  const fields = requireValidProduct(data);
 
   const timestamp = nowISO();
   const product = {
     id: generateId('prd'),
     ...fields,
+    price: roundCurrency(fields.price),
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -104,8 +86,7 @@ export function updateProduct(id, changes = {}) {
   const product = findProduct(id);
   if (!product) throw new Error('Product not found.');
 
-  const fields = cleanProduct({ ...product, ...changes });
-  assertUniqueSku(fields.sku, product.id);
+  const fields = requireValidProduct({ ...product, ...changes }, product.id);
 
   if (fields.stock !== product.stock) {
     addInventoryLog(
@@ -118,7 +99,10 @@ export function updateProduct(id, changes = {}) {
     );
   }
 
-  Object.assign(product, fields, { updatedAt: nowISO() });
+  Object.assign(product, fields, {
+    price: roundCurrency(fields.price),
+    updatedAt: nowISO(),
+  });
   addActivity('product', 'updated', `Product "${product.name}" updated.`);
 
   save();

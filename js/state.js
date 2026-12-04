@@ -5,6 +5,7 @@ import {
 } from './storage.js';
 import { formatCurrency, generateId, nowISO, roundCurrency } from './utils.js';
 import { validateProduct } from './validators.js';
+import { logActivity } from './activityService.js';
 
 export const ORDER_STATUSES = ['Pending', 'Processing', 'Shipped', 'Completed', 'Cancelled'];
 
@@ -22,19 +23,13 @@ export function renderAll() {
   subscribers.forEach((callback) => callback());
 }
 
-function save() {
+export function commit() {
   saveState(state);
   renderAll();
 }
 
-function addActivity(type, action, description) {
-  state.activities.unshift({
-    id: generateId('act'),
-    type,
-    action,
-    description,
-    timestamp: nowISO(),
-  });
+export function getState() {
+  return state;
 }
 
 function addInventoryLog(productId, type, quantity, previousStock, newStock, reason) {
@@ -76,9 +71,9 @@ export function createProduct(data = {}) {
   if (product.stock > 0) {
     addInventoryLog(product.id, 'initial', product.stock, 0, product.stock, 'Initial stock');
   }
-  addActivity('product', 'created', `Product "${product.name}" (${product.sku}) created.`);
+  logActivity(state, 'product', 'created', `Product "${product.name}" (${product.sku}) created.`);
 
-  save();
+  commit();
   return product;
 }
 
@@ -103,9 +98,9 @@ export function updateProduct(id, changes = {}) {
     price: roundCurrency(fields.price),
     updatedAt: nowISO(),
   });
-  addActivity('product', 'updated', `Product "${product.name}" updated.`);
+  logActivity(state, 'product', 'updated', `Product "${product.name}" updated.`);
 
-  save();
+  commit();
   return product;
 }
 
@@ -114,41 +109,9 @@ export function deleteProduct(id) {
   if (index === -1) throw new Error('Product not found.');
 
   const [product] = state.products.splice(index, 1);
-  addActivity('product', 'deleted', `Product "${product.name}" deleted.`);
+  logActivity(state, 'product', 'deleted', `Product "${product.name}" deleted.`);
 
-  save();
-  return product;
-}
-
-export function adjustStock(id, amount, reason = 'Manual adjustment') {
-  const product = findProduct(id);
-  if (!product) throw new Error('Product not found.');
-  if (!Number.isInteger(amount) || amount === 0) {
-    throw new Error('Stock adjustment must be a non-zero whole number.');
-  }
-  if (product.stock + amount < 0) {
-    throw new Error(`Not enough stock for "${product.name}". Available: ${product.stock}.`);
-  }
-
-  const previousStock = product.stock;
-  product.stock += amount;
-  product.updatedAt = nowISO();
-
-  addInventoryLog(
-    product.id,
-    amount > 0 ? 'increase' : 'decrease',
-    amount,
-    previousStock,
-    product.stock,
-    reason,
-  );
-  addActivity(
-    'inventory',
-    amount > 0 ? 'increase' : 'decrease',
-    `Stock for "${product.name}" changed by ${amount} (${previousStock} -> ${product.stock}).`,
-  );
-
-  save();
+  commit();
   return product;
 }
 
@@ -213,13 +176,13 @@ export function createOrder({ customerName = '', customerEmail = '', items = [] 
   }
 
   state.orders.unshift(order);
-  addActivity(
+  logActivity(state, 
     'order',
     'created',
     `Order ${order.id} placed by "${name}" for ${formatCurrency(total)}.`,
   );
 
-  save();
+  commit();
   return order;
 }
 
@@ -235,9 +198,9 @@ export function updateOrderStatus(id, status) {
 
   order.status = status;
   order.updatedAt = nowISO();
-  addActivity('order', 'status', `Order ${order.id} is now ${status}.`);
+  logActivity(state, 'order', 'status', `Order ${order.id} is now ${status}.`);
 
-  save();
+  commit();
   return order;
 }
 
@@ -266,9 +229,9 @@ export function cancelOrder(id) {
   order.status = 'Cancelled';
   order.cancelledAt = nowISO();
   order.updatedAt = order.cancelledAt;
-  addActivity('order', 'cancelled', `Order ${order.id} cancelled and stock restored.`);
+  logActivity(state, 'order', 'cancelled', `Order ${order.id} cancelled and stock restored.`);
 
-  save();
+  commit();
   return order;
 }
 
@@ -287,16 +250,6 @@ export function getOrders() {
 
 export function getActivities(limit = null) {
   return limit ? state.activities.slice(0, limit) : state.activities;
-}
-
-export function getLowStockProducts() {
-  return state.products.filter(
-    (product) => product.stock > 0 && product.stock <= product.lowStockThreshold,
-  );
-}
-
-export function getOutOfStockProducts() {
-  return state.products.filter((product) => product.stock === 0);
 }
 
 export function getDashboardStats() {
@@ -322,8 +275,10 @@ export function getDashboardStats() {
     totalOrders: state.orders.length,
     totalRevenue: roundCurrency(activeOrders.reduce((sum, order) => sum + order.total, 0)),
     totalItemsInStock: state.products.reduce((sum, product) => sum + product.stock, 0),
-    lowStockCount: getLowStockProducts().length,
-    outOfStockCount: getOutOfStockProducts().length,
+    lowStockCount: state.products.filter(
+      (product) => product.stock > 0 && product.stock <= product.lowStockThreshold,
+    ).length,
+    outOfStockCount: state.products.filter((product) => product.stock === 0).length,
     pendingOrders: state.orders.filter((order) => order.status === 'Pending').length,
     topSellers: [...sold.values()].sort((a, b) => b.quantity - a.quantity).slice(0, 5),
     recentOrders: [...state.orders]

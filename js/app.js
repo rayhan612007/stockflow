@@ -1,8 +1,10 @@
 import { mountDashboard } from './views/dashboard.js';
 import { mountProducts } from './views/products.js';
+import { mountInventory } from './views/inventory.js';
 
 mountDashboard(document.querySelector('#dashboard'));
 mountProducts(document.querySelector('#products'));
+mountInventory(document.querySelector('#inventory'));
 
 const links = [...document.querySelectorAll('.nav-link')];
 const views = [...document.querySelectorAll('.view')];

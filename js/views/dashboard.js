@@ -1,10 +1,5 @@
-import {
-  getActivities,
-  getDashboardStats,
-  getLowStockProducts,
-  getOutOfStockProducts,
-  subscribe,
-} from '../state.js';
+import { getActivities, getDashboardStats, subscribe } from '../state.js';
+import { getLowStockProducts, getOutOfStockProducts } from '../inventoryService.js';
 import { escapeHtml, formatCurrency, formatDateTime } from '../utils.js';
 
 function statusClass(status) {

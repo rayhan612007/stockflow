@@ -1,0 +1,371 @@
+import { getProducts, subscribe } from '../state.js';
+import {
+  STOCK_STATUS,
+  decreaseStock,
+  getStockStatus,
+  increaseStock,
+  updateLowStockThreshold,
+} from '../inventoryService.js';
+import { escapeHtml, showToast } from '../utils.js';
+
+const STATUS_LABELS = {
+  [STOCK_STATUS.IN_STOCK]: 'In stock',
+  [STOCK_STATUS.LOW_STOCK]: 'Low stock',
+  [STOCK_STATUS.OUT_OF_STOCK]: 'Out of stock',
+};
+
+const STATUS_BADGES = {
+  [STOCK_STATUS.IN_STOCK]: 'badge-ok',
+  [STOCK_STATUS.LOW_STOCK]: 'badge-warning',
+  [STOCK_STATUS.OUT_OF_STOCK]: 'badge-danger',
+};
+
+function statusBadge(product) {
+  const status = getStockStatus(product);
+  return `<span class="badge ${STATUS_BADGES[status]}">${STATUS_LABELS[status]}</span>`;
+}
+
+function inventoryRow(product) {
+  return `
+    <tr>
+      <td>
+        <div class="product-cell">
+          <strong>${escapeHtml(product.name)}</strong>
+          <span class="sku">${escapeHtml(product.sku)}</span>
+        </div>
+      </td>
+      <td>${statusBadge(product)}</td>
+      <td class="align-right"><strong>${product.stock}</strong></td>
+      <td class="align-right">${product.lowStockThreshold}</td>
+      <td class="align-right">
+        <div class="row-actions">
+          <button class="btn btn-ghost btn-sm" type="button" data-action="adjust" data-id="${product.id}">Adjust</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="threshold" data-id="${product.id}">Threshold</button>
+        </div>
+      </td>
+    </tr>
+  `;
+}
+
+export function mountInventory(root) {
+  if (!root) return;
+
+  root.innerHTML = `
+    <div class="section-heading">
+      <div>
+        <h1>Inventory</h1>
+        <p class="muted">Monitor stock levels and keep quantities accurate.</p>
+      </div>
+    </div>
+
+    <div class="stat-grid">
+      <article class="stat-card">
+        <span class="stat-label">Units in stock</span>
+        <strong class="stat-value" id="inv-units">0</strong>
+        <span class="stat-hint">Across all products</span>
+      </article>
+      <article class="stat-card">
+        <span class="stat-label">Low stock</span>
+        <strong class="stat-value" id="inv-low">0</strong>
+        <span class="stat-hint">At or below threshold</span>
+      </article>
+      <article class="stat-card">
+        <span class="stat-label">Out of stock</span>
+        <strong class="stat-value" id="inv-out">0</strong>
+        <span class="stat-hint">Needs restocking</span>
+      </article>
+    </div>
+
+    <div class="toolbar">
+      <div class="field grow">
+        <label for="inv-search">Search</label>
+        <input id="inv-search" class="input" type="search" placeholder="Search by name or SKU..." autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="inv-sort">Sort by</label>
+        <select id="inv-sort" class="input">
+          <option value="name">Name</option>
+          <option value="stock">Stock</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="inv-direction">Order</label>
+        <select id="inv-direction" class="input">
+          <option value="asc">Ascending</option>
+          <option value="desc">Descending</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="filter-row">
+      <div class="segmented" id="inv-status-pills" aria-label="Stock filter">
+        <button type="button" class="seg-pill is-active" data-status="All">All</button>
+        <button type="button" class="seg-pill" data-status="${STOCK_STATUS.LOW_STOCK}">Low stock</button>
+        <button type="button" class="seg-pill" data-status="${STOCK_STATUS.OUT_OF_STOCK}">Out of stock</button>
+      </div>
+    </div>
+
+    <div class="card table-card">
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Status</th>
+              <th class="align-right">Stock</th>
+              <th class="align-right">Threshold</th>
+              <th class="align-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="inv-rows"></tbody>
+        </table>
+      </div>
+      <p id="inv-empty" class="empty-state" hidden>No products match your filters.</p>
+    </div>
+
+    <dialog id="adjust-dialog" class="dialog">
+      <form id="adjust-form" method="dialog" novalidate>
+        <header class="dialog-head">
+          <h2>Adjust stock</h2>
+          <button class="icon-btn" type="button" data-close aria-label="Close">&times;</button>
+        </header>
+        <div class="dialog-body">
+          <p id="adjust-product" class="muted"></p>
+          <p id="adjust-error" class="form-error" hidden></p>
+          <div class="form-grid">
+            <div class="field">
+              <label for="adjust-mode">Action</label>
+              <select id="adjust-mode" name="mode" class="input">
+                <option value="increase">Increase</option>
+                <option value="decrease">Decrease</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="adjust-quantity">Quantity</label>
+              <input id="adjust-quantity" name="quantity" class="input" type="number" min="1" step="1" value="1" />
+            </div>
+            <div class="field span-2">
+              <label for="adjust-reason">Reason</label>
+              <input id="adjust-reason" name="reason" class="input" type="text" placeholder="e.g. Supplier delivery" />
+            </div>
+          </div>
+        </div>
+        <footer class="dialog-actions">
+          <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+          <button class="btn btn-primary" type="submit">Save adjustment</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="threshold-dialog" class="dialog">
+      <form id="threshold-form" method="dialog" novalidate>
+        <header class="dialog-head">
+          <h2>Low-stock threshold</h2>
+          <button class="icon-btn" type="button" data-close aria-label="Close">&times;</button>
+        </header>
+        <div class="dialog-body">
+          <p id="threshold-product" class="muted"></p>
+          <p id="threshold-error" class="form-error" hidden></p>
+          <div class="field">
+            <label for="threshold-value">Threshold</label>
+            <input id="threshold-value" name="threshold" class="input" type="number" min="0" step="1" />
+          </div>
+        </div>
+        <footer class="dialog-actions">
+          <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+          <button class="btn btn-primary" type="submit">Save threshold</button>
+        </footer>
+      </form>
+    </dialog>
+  `;
+
+  const searchInput = root.querySelector('#inv-search');
+  const statusPills = root.querySelector('#inv-status-pills');
+  const sortSelect = root.querySelector('#inv-sort');
+  const directionSelect = root.querySelector('#inv-direction');
+  const rows = root.querySelector('#inv-rows');
+  const empty = root.querySelector('#inv-empty');
+  const units = root.querySelector('#inv-units');
+  const lowCount = root.querySelector('#inv-low');
+  const outCount = root.querySelector('#inv-out');
+
+  const adjustDialog = root.querySelector('#adjust-dialog');
+  const adjustForm = root.querySelector('#adjust-form');
+  const adjustProduct = root.querySelector('#adjust-product');
+  const adjustError = root.querySelector('#adjust-error');
+
+  const thresholdDialog = root.querySelector('#threshold-dialog');
+  const thresholdForm = root.querySelector('#threshold-form');
+  const thresholdProduct = root.querySelector('#threshold-product');
+  const thresholdError = root.querySelector('#threshold-error');
+
+  let activeStatus = 'All';
+  let activeProductId = null;
+
+  function setActiveStatus(status) {
+    activeStatus = status;
+
+    statusPills.querySelectorAll('[data-status]').forEach((pill) => {
+      const isActive = pill.dataset.status === status;
+      pill.classList.toggle('is-active', isActive);
+    });
+  }
+
+  function filteredProducts() {
+    const term = searchInput.value.trim().toLowerCase();
+    const sortBy = sortSelect.value;
+    const direction = directionSelect.value === 'desc' ? -1 : 1;
+
+    const products = getProducts().filter((product) => {
+      const matchesSearch =
+        !term ||
+        product.name.toLowerCase().includes(term) ||
+        product.sku.toLowerCase().includes(term);
+
+      const matchesStatus =
+        activeStatus === 'All' || getStockStatus(product) === activeStatus;
+
+      return matchesSearch && matchesStatus;
+    });
+
+    products.sort((a, b) => {
+      if (sortBy === 'stock') return (a.stock - b.stock) * direction;
+      return a.name.localeCompare(b.name) * direction;
+    });
+
+    return products;
+  }
+
+  function renderStats() {
+    const products = getProducts();
+    const totalUnits = products.reduce((sum, product) => sum + product.stock, 0);
+    const lowStockCount = products.filter(
+      (product) => getStockStatus(product) === STOCK_STATUS.LOW_STOCK,
+    ).length;
+    const outOfStockCount = products.filter(
+      (product) => getStockStatus(product) === STOCK_STATUS.OUT_OF_STOCK,
+    ).length;
+
+    units.textContent = totalUnits;
+    lowCount.textContent = lowStockCount;
+    outCount.textContent = outOfStockCount;
+  }
+
+  function renderRows() {
+    const products = filteredProducts();
+    rows.innerHTML = products.map(inventoryRow).join('');
+    empty.hidden = products.length > 0;
+  }
+
+  function render() {
+    renderStats();
+    renderRows();
+  }
+
+  function showError(node, message) {
+    node.textContent = message;
+    node.hidden = false;
+  }
+
+  function clearError(node) {
+    node.textContent = '';
+    node.hidden = true;
+  }
+
+  function openAdjust(product) {
+    activeProductId = product.id;
+    adjustProduct.textContent = `${product.name} - ${product.stock} in stock`;
+    adjustForm.reset();
+    clearError(adjustError);
+    adjustDialog.showModal();
+  }
+
+  function openThreshold(product) {
+    activeProductId = product.id;
+    thresholdProduct.textContent = `${product.name} - current threshold ${product.lowStockThreshold}`;
+    clearError(thresholdError);
+    thresholdForm.elements.namedItem('threshold').value = product.lowStockThreshold;
+    thresholdDialog.showModal();
+  }
+
+  function submitAdjust(event) {
+    event.preventDefault();
+    clearError(adjustError);
+
+    const mode = adjustForm.elements.namedItem('mode').value;
+    const quantity = adjustForm.elements.namedItem('quantity').value;
+    const reason = adjustForm.elements.namedItem('reason').value.trim() || 'Manual adjustment';
+
+    const result =
+      mode === 'decrease'
+        ? decreaseStock(activeProductId, quantity, reason)
+        : increaseStock(activeProductId, quantity, reason);
+
+    if (!result.ok) {
+      showError(adjustError, result.error);
+      return;
+    }
+
+    adjustDialog.close();
+    showToast(mode === 'decrease' ? 'Stock decreased.' : 'Stock increased.');
+  }
+
+  function submitThreshold(event) {
+    event.preventDefault();
+    clearError(thresholdError);
+
+    const threshold = thresholdForm.elements.namedItem('threshold').value;
+    const result = updateLowStockThreshold(activeProductId, threshold);
+
+    if (!result.ok) {
+      showError(thresholdError, result.error);
+      return;
+    }
+
+    thresholdDialog.close();
+    showToast('Low-stock threshold updated.');
+  }
+
+  function handleAction(event) {
+    const button = event.target.closest('button[data-action]');
+    if (!button) return;
+
+    const product = getProducts().find((item) => item.id === button.dataset.id);
+    if (!product) return;
+
+    if (button.dataset.action === 'adjust') openAdjust(product);
+    if (button.dataset.action === 'threshold') openThreshold(product);
+  }
+
+  searchInput.addEventListener('input', renderRows);
+  sortSelect.addEventListener('change', renderRows);
+  directionSelect.addEventListener('change', renderRows);
+
+  statusPills.addEventListener('click', (event) => {
+    const pill = event.target.closest('[data-status]');
+    if (!pill) return;
+
+    setActiveStatus(pill.dataset.status);
+    renderRows();
+  });
+
+  rows.addEventListener('click', handleAction);
+  adjustForm.addEventListener('submit', submitAdjust);
+  thresholdForm.addEventListener('submit', submitThreshold);
+
+  root.querySelectorAll('[data-close]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const dialog = button.closest('dialog');
+      dialog.close();
+    });
+  });
+
+  [adjustDialog, thresholdDialog].forEach((dialog) => {
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+  });
+
+  subscribe(render);
+  render();
+}

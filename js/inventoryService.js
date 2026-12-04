@@ -1,5 +1,5 @@
 import { commit, getState } from './state.js';
-import { logActivity } from './activityService.js';
+import { logActivity, logInventoryAdjustment } from './activityService.js';
 import { generateId, nowISO } from './utils.js';
 
 export const STOCK_STATUS = {
@@ -63,12 +63,7 @@ function changeStock(productId, amount, type, reason) {
     timestamp,
   });
 
-  logActivity(
-    state,
-    'inventory',
-    type,
-    `"${product.name}" stock ${type === 'increase' ? 'increased' : 'decreased'} by ${Math.abs(amount)} (${previousStock} -> ${newStock}).`,
-  );
+  logInventoryAdjustment(state, product, previousStock, newStock, type);
 
   commit();
   return { ok: true, data: product };

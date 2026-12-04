@@ -3,9 +3,16 @@ import {
   resetDemo as resetDemoData,
   saveState,
 } from './storage.js';
-import { formatCurrency, generateId, nowISO, roundCurrency } from './utils.js';
+import { generateId, nowISO, roundCurrency } from './utils.js';
 import { validateProduct } from './validators.js';
-import { logActivity } from './activityService.js';
+import {
+  logOrderCancelled,
+  logOrderCreated,
+  logOrderStatusChanged,
+  logProductCreated,
+  logProductDeleted,
+  logProductUpdated,
+} from './activityService.js';
 
 export const ORDER_STATUSES = ['Pending', 'Processing', 'Shipped', 'Completed', 'Cancelled'];
 
@@ -71,7 +78,7 @@ export function createProduct(data = {}) {
   if (product.stock > 0) {
     addInventoryLog(product.id, 'initial', product.stock, 0, product.stock, 'Initial stock');
   }
-  logActivity(state, 'product', 'created', `Product "${product.name}" (${product.sku}) created.`);
+  logProductCreated(state, product);
 
   commit();
   return product;
@@ -98,7 +105,7 @@ export function updateProduct(id, changes = {}) {
     price: roundCurrency(fields.price),
     updatedAt: nowISO(),
   });
-  logActivity(state, 'product', 'updated', `Product "${product.name}" updated.`);
+  logProductUpdated(state, product);
 
   commit();
   return product;
@@ -109,7 +116,7 @@ export function deleteProduct(id) {
   if (index === -1) throw new Error('Product not found.');
 
   const [product] = state.products.splice(index, 1);
-  logActivity(state, 'product', 'deleted', `Product "${product.name}" deleted.`);
+  logProductDeleted(state, product);
 
   commit();
   return product;
@@ -176,11 +183,7 @@ export function createOrder({ customerName = '', customerEmail = '', items = [] 
   }
 
   state.orders.unshift(order);
-  logActivity(state, 
-    'order',
-    'created',
-    `Order ${order.id} placed by "${name}" for ${formatCurrency(total)}.`,
-  );
+  logOrderCreated(state, order);
 
   commit();
   return order;
@@ -198,7 +201,7 @@ export function updateOrderStatus(id, status) {
 
   order.status = status;
   order.updatedAt = nowISO();
-  logActivity(state, 'order', 'status', `Order ${order.id} is now ${status}.`);
+  logOrderStatusChanged(state, order, status);
 
   commit();
   return order;
@@ -229,7 +232,7 @@ export function cancelOrder(id) {
   order.status = 'Cancelled';
   order.cancelledAt = nowISO();
   order.updatedAt = order.cancelledAt;
-  logActivity(state, 'order', 'cancelled', `Order ${order.id} cancelled and stock restored.`);
+  logOrderCancelled(state, order);
 
   commit();
   return order;

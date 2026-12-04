@@ -10,3 +10,8 @@
 3. Inventory Management & Stock Adjustment History
 > "Create inventoryService.js using ES6 modules to handle stock increases/decreases, low-stock threshold updates, and low-stock vs. out-of-stock status checks. Enforce that stock can never become negative, record every change in inventoryLogs with before/after values and timestamps, and log actions to activityService.js."
 
+4. Order Management & Strict Business Rules
+> "Implement orderService.js in ES6 modules to create orders, inspect order details, search/filter orders, update status, and cancel orders. Enforce these rules strictly: (1) reduce stock on order creation, (2) block orders with insufficient stock without partial stock mutation, (3) restore stock on cancellation, (4) prevent duplicate stock restoration on repeated cancellation (stockRestored flag), and (5) block moving a Completed order back to Pending."
+
+5. Activity Log & Dynamic Dashboard Analytics
+> "Write activityService.js and analytics.js in ES6 modules. activityService should record product updates, inventory adjustments, order creation, status changes, and cancellations with descriptions and timestamps. analytics.js should dynamically compute total products, total orders, revenue (excluding cancelled orders), low-stock count, recent orders, and top-selling products by quantity sold."

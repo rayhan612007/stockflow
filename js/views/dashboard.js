@@ -1,5 +1,6 @@
-import { getActivities, getDashboardStats, subscribe } from '../state.js';
+import { getActivities, subscribe } from '../state.js';
 import { getLowStockProducts, getOutOfStockProducts } from '../inventoryService.js';
+import { getAnalytics } from '../analytics.js';
 import { escapeHtml, formatCurrency, formatDateTime } from '../utils.js';
 
 function statusClass(status) {
@@ -120,7 +121,7 @@ export function mountDashboard(root) {
   if (!root) throw new Error('Dashboard root element not found.');
 
   const render = () => {
-    const stats = getDashboardStats();
+    const stats = getAnalytics();
     const lowStock = getLowStockProducts();
     const outOfStock = getOutOfStockProducts();
     const activities = getActivities(6);
@@ -137,7 +138,7 @@ export function mountDashboard(root) {
       <div class="stat-grid">
         ${statCard('Products', stats.totalProducts, `${stats.totalItemsInStock} units in stock`)}
         ${statCard('Orders', stats.totalOrders, `${stats.pendingOrders} pending`)}
-        ${statCard('Revenue', formatCurrency(stats.totalRevenue), 'Excludes cancelled orders')}
+        ${statCard('Revenue', formatCurrency(stats.revenue), 'Excludes cancelled orders')}
         ${statCard('Low stock', stats.lowStockCount, `${stats.outOfStockCount} out of stock`)}
       </div>
 
@@ -149,7 +150,7 @@ export function mountDashboard(root) {
 
         <section class="card">
           <h2>Top sellers</h2>
-          ${renderTopSellers(stats.topSellers)}
+          ${renderTopSellers(stats.topSellingProducts)}
         </section>
 
         <section class="card">

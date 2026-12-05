@@ -4,6 +4,7 @@ import {
   findProducts,
   getProduct,
   listCategories,
+  listProducts,
   removeProduct,
 } from '../productService.js';
 import { subscribe } from '../state.js';
@@ -191,11 +192,23 @@ export function mountProducts(root) {
 
   function renderRows() {
     const products = findProducts(currentFilters());
-    empty.hidden = products.length > 0;
-    empty.innerHTML = products.length
-      ? ''
-      : renderEmpty('No products match your filters.', 'Try a different search or category.');
+    const hasProducts = listProducts().length > 0;
+
     rows.innerHTML = products.map(productRow).join('');
+    empty.hidden = products.length > 0;
+
+    if (products.length) {
+      empty.innerHTML = '';
+      return;
+    }
+
+    empty.innerHTML = hasProducts
+      ? renderEmpty('No products match your filters.', 'Try a different search or category.', [
+          { label: 'Clear filters', action: 'clear-filters' },
+        ])
+      : renderEmpty('No products yet.', 'Add your first product to start managing inventory.', [
+          { label: 'Add product', action: 'add', variant: 'primary' },
+        ]);
   }
 
   function clearErrors() {
@@ -291,6 +304,20 @@ export function mountProducts(root) {
 
   form.addEventListener('submit', submitForm);
   rows.addEventListener('click', handleRowAction);
+  empty.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-empty-action]');
+    if (!button) return;
+
+    if (button.dataset.emptyAction === 'clear-filters') {
+      searchInput.value = '';
+      categorySelect.value = 'All';
+      renderRows();
+    }
+
+    if (button.dataset.emptyAction === 'add') {
+      openDialog();
+    }
+  });
 
   subscribe(() => {
     renderCategories();

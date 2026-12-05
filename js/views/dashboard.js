@@ -20,7 +20,9 @@ function statCard(label, value, hint) {
 
 function renderRecentOrders(orders) {
   if (!orders.length) {
-    return renderEmpty('No orders yet.', 'New orders will appear here.');
+    return renderEmpty('No orders yet.', 'New orders will appear here.', [
+      { label: 'Create order', view: 'orders', variant: 'primary' },
+    ]);
   }
 
   return `
@@ -46,7 +48,9 @@ function renderRecentOrders(orders) {
 
 function renderTopSellers(sellers) {
   if (!sellers.length) {
-    return renderEmpty('No sales recorded yet.', 'Sales will be ranked here.');
+    return renderEmpty('No sales recorded yet.', 'Sales will be ranked here.', [
+      { label: 'View orders', view: 'orders' },
+    ]);
   }
 
   return `
@@ -69,7 +73,9 @@ function renderTopSellers(sellers) {
 
 function renderStockAlerts(lowStock, outOfStock) {
   if (!lowStock.length && !outOfStock.length) {
-    return renderEmpty('All products are healthy.', 'No stock alerts right now.');
+    return renderEmpty('All products are healthy.', 'No stock alerts right now.', [
+      { label: 'Manage products', view: 'products' },
+    ]);
   }
 
   const rows = [
@@ -100,7 +106,9 @@ function renderStockAlerts(lowStock, outOfStock) {
 
 function renderActivities(activities) {
   if (!activities.length) {
-    return renderEmpty('No activity recorded yet.', 'Actions will be logged here.');
+    return renderEmpty('No activity recorded yet.', 'Actions will be logged here.', [
+      { label: 'View activity log', view: 'activity' },
+    ]);
   }
 
   return `

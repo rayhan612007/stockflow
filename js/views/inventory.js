@@ -255,11 +255,23 @@ export function mountInventory(root) {
 
   function renderRows() {
     const products = filteredProducts();
+    const hasProducts = getProducts().length > 0;
+
     rows.innerHTML = products.map(inventoryRow).join('');
     empty.hidden = products.length > 0;
-    empty.innerHTML = products.length
-      ? ''
-      : renderEmpty('No products match your filters.', 'Try another search or stock filter.');
+
+    if (products.length) {
+      empty.innerHTML = '';
+      return;
+    }
+
+    empty.innerHTML = hasProducts
+      ? renderEmpty('No products match your filters.', 'Try another search or stock filter.', [
+          { label: 'Clear filters', action: 'clear-filters' },
+        ])
+      : renderEmpty('No products to manage yet.', 'Add products before adjusting inventory.', [
+          { label: 'Add product', view: 'products', variant: 'primary' },
+        ]);
   }
 
   function render() {
@@ -355,6 +367,16 @@ export function mountInventory(root) {
   });
 
   rows.addEventListener('click', handleAction);
+  empty.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-empty-action]');
+    if (!button) return;
+
+    if (button.dataset.emptyAction === 'clear-filters') {
+      searchInput.value = '';
+      setActiveStatus('All');
+      renderRows();
+    }
+  });
   adjustForm.addEventListener('submit', submitAdjust);
   thresholdForm.addEventListener('submit', submitThreshold);
 

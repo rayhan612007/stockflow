@@ -64,8 +64,10 @@ export function mountActivity(root) {
   function render() {
     const term = searchInput.value.trim().toLowerCase();
     const type = typeSelect.value;
+    const allActivities = getActivities();
+    const hasActivities = allActivities.length > 0;
 
-    const activities = getActivities().filter((activity) => {
+    const activities = allActivities.filter((activity) => {
       const matchesType = type === 'All' || activity.type === type;
       const matchesSearch =
         !term ||
@@ -76,12 +78,34 @@ export function mountActivity(root) {
 
     list.innerHTML = activities.map(activityItem).join('');
     empty.hidden = activities.length > 0;
-    empty.innerHTML = activities.length ? '' : renderEmpty('No activity matches your filters.');
     count.textContent = `${activities.length} ${activities.length === 1 ? 'entry' : 'entries'}`;
+
+    if (activities.length) {
+      empty.innerHTML = '';
+      return;
+    }
+
+    empty.innerHTML = hasActivities
+      ? renderEmpty('No activity matches your filters.', 'Try another search or type.', [
+          { label: 'Clear filters', action: 'clear-filters' },
+        ])
+      : renderEmpty('No activity yet.', 'Product, inventory and order actions will appear here.', [
+          { label: 'Go to dashboard', view: 'dashboard', variant: 'primary' },
+        ]);
   }
 
   searchInput.addEventListener('input', render);
   typeSelect.addEventListener('change', render);
+  empty.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-empty-action]');
+    if (!button) return;
+
+    if (button.dataset.emptyAction === 'clear-filters') {
+      searchInput.value = '';
+      typeSelect.value = 'All';
+      render();
+    }
+  });
 
   subscribe(render);
   render();

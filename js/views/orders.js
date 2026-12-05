@@ -270,11 +270,23 @@ export function mountOrders(root) {
 
   function renderRows() {
     const orders = findOrders({ search: searchInput.value, status: statusSelect.value });
+    const hasOrders = listOrders().length > 0;
+
     rows.innerHTML = orders.map(orderRow).join('');
     empty.hidden = orders.length > 0;
-    empty.innerHTML = orders.length
-      ? ''
-      : renderEmpty('No orders match your filters.', 'Try another search or status.');
+
+    if (orders.length) {
+      empty.innerHTML = '';
+      return;
+    }
+
+    empty.innerHTML = hasOrders
+      ? renderEmpty('No orders match your filters.', 'Try another search or status.', [
+          { label: 'Clear filters', action: 'clear-filters' },
+        ])
+      : renderEmpty('No orders yet.', 'Create your first order to start tracking fulfillment.', [
+          { label: 'Create order', action: 'new-order', variant: 'primary' },
+        ]);
   }
 
   function render() {
@@ -423,6 +435,20 @@ export function mountOrders(root) {
 
   rows.addEventListener('click', handleRowAction);
   orderForm.addEventListener('submit', submitCreate);
+  empty.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-empty-action]');
+    if (!button) return;
+
+    if (button.dataset.emptyAction === 'clear-filters') {
+      searchInput.value = '';
+      statusSelect.value = 'All';
+      renderRows();
+    }
+
+    if (button.dataset.emptyAction === 'new-order') {
+      openCreate();
+    }
+  });
 
   subscribe(render);
   render();

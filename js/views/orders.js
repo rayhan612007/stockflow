@@ -7,14 +7,15 @@ import {
   listOrders,
   updateOrderStatus,
 } from '../orderService.js';
-import { escapeHtml, formatCurrency, formatDateTime } from '../utils.js';
+import { escapeHtml, formatCurrency, formatDate, formatDateTime } from '../utils.js';
 import { confirmAction, showToast } from '../toastAndModal.js';
 import { renderEmpty } from '../renderState.js';
+import { exportOrderReport } from '../csv.js';
 
 const STATUS_BADGE = {
   Pending: 'badge-warning',
   Processing: 'badge-neutral',
-  Shipped: 'badge-neutral',
+  Shipped: 'badge-info',
   Completed: 'badge-ok',
   Cancelled: 'badge-danger',
 };
@@ -33,15 +34,17 @@ function orderRow(order) {
 
   return `
     <tr>
+      <td><strong>${escapeHtml(order.id)}</strong></td>
       <td>
         <div class="product-cell">
-          <strong>${escapeHtml(order.id)}</strong>
-          <span class="sku">${escapeHtml(order.customerName)}</span>
+          <strong>${escapeHtml(order.customerName)}</strong>
+          <span class="sku">${escapeHtml(order.customerEmail || 'No email')}</span>
         </div>
       </td>
-      <td>${count} item${count === 1 ? '' : 's'}</td>
-      <td class="align-right">${formatCurrency(order.total)}</td>
+      <td class="align-right">${count} unit${count === 1 ? '' : 's'}</td>
+      <td class="align-right"><strong>${formatCurrency(order.total)}</strong></td>
       <td>${statusBadge(order.status)}</td>
+      <td class="nowrap">${escapeHtml(formatDate(order.createdAt))}</td>
       <td class="align-right">
         <div class="row-actions">
           <button class="btn btn-ghost btn-sm" type="button" data-action="view" data-id="${order.id}">View</button>
@@ -67,37 +70,6 @@ export function mountOrders(root) {
   if (!root) return;
 
   root.innerHTML = `
-    <div class="section-heading">
-      <div>
-        <h1>Orders</h1>
-        <p class="muted">Create orders, track fulfillment and manage cancellations.</p>
-      </div>
-      <button class="btn btn-primary" type="button" data-action="new-order">New order</button>
-    </div>
-
-    <div class="stat-grid">
-      <article class="stat-card">
-        <span class="stat-label">Total orders</span>
-        <strong class="stat-value" id="ord-total">0</strong>
-        <span class="stat-hint">All time</span>
-      </article>
-      <article class="stat-card">
-        <span class="stat-label">Pending</span>
-        <strong class="stat-value" id="ord-pending">0</strong>
-        <span class="stat-hint">Awaiting processing</span>
-      </article>
-      <article class="stat-card">
-        <span class="stat-label">Completed</span>
-        <strong class="stat-value" id="ord-completed">0</strong>
-        <span class="stat-hint">Fulfilled orders</span>
-      </article>
-      <article class="stat-card">
-        <span class="stat-label">Cancelled</span>
-        <strong class="stat-value" id="ord-cancelled">0</strong>
-        <span class="stat-hint">Stock restored</span>
-      </article>
-    </div>
-
     <div class="toolbar">
       <div class="field grow">
         <label for="order-search">Search</label>
@@ -120,9 +92,11 @@ export function mountOrders(root) {
           <thead>
             <tr>
               <th>Order</th>
-              <th>Items</th>
+              <th>Customer</th>
+              <th class="align-right">Units</th>
               <th class="align-right">Total</th>
               <th>Status</th>
+              <th>Date</th>
               <th class="align-right">Actions</th>
             </tr>
           </thead>
@@ -209,11 +183,6 @@ export function mountOrders(root) {
   const rows = root.querySelector('#order-rows');
   const empty = root.querySelector('#order-empty');
 
-  const totalCount = root.querySelector('#ord-total');
-  const pendingCount = root.querySelector('#ord-pending');
-  const completedCount = root.querySelector('#ord-completed');
-  const cancelledCount = root.querySelector('#ord-cancelled');
-
   const orderDialog = root.querySelector('#order-dialog');
   const orderForm = root.querySelector('#order-form');
   const orderError = root.querySelector('#order-error');
@@ -260,14 +229,6 @@ export function mountOrders(root) {
     }));
   }
 
-  function renderStats() {
-    const orders = listOrders();
-    totalCount.textContent = orders.length;
-    pendingCount.textContent = orders.filter((order) => order.status === 'Pending').length;
-    completedCount.textContent = orders.filter((order) => order.status === 'Completed').length;
-    cancelledCount.textContent = orders.filter((order) => order.status === 'Cancelled').length;
-  }
-
   function renderRows() {
     const orders = findOrders({ search: searchInput.value, status: statusSelect.value });
     const hasOrders = listOrders().length > 0;
@@ -287,11 +248,6 @@ export function mountOrders(root) {
       : renderEmpty('No orders yet.', 'Create your first order to start tracking fulfillment.', [
           { label: 'Create order', action: 'new-order', variant: 'primary' },
         ]);
-  }
-
-  function render() {
-    renderStats();
-    renderRows();
   }
 
   function showError(node, message) {
@@ -418,7 +374,6 @@ export function mountOrders(root) {
     }
   }
 
-  root.querySelector('[data-action="new-order"]').addEventListener('click', openCreate);
   root.querySelector('[data-action="add-item"]').addEventListener('click', addItemRow);
   updateStatusButton.addEventListener('click', submitStatus);
   cancelOrderButton.addEventListener('click', cancelActiveOrder);
@@ -450,6 +405,19 @@ export function mountOrders(root) {
     }
   });
 
-  subscribe(render);
-  render();
+  window.addEventListener('stockflow:view-action', (event) => {
+    if (root.hidden) return;
+    const action = event.detail?.action;
+    if (action === 'new-order') {
+      openCreate();
+      return;
+    }
+    if (action === 'export-csv') {
+      const count = exportOrderReport();
+      showToast(`Exported ${count} order line${count === 1 ? '' : 's'}.`);
+    }
+  });
+
+  subscribe(renderRows);
+  renderRows();
 }

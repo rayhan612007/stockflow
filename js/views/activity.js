@@ -1,23 +1,27 @@
 import { getActivities, subscribe } from '../state.js';
 import { escapeHtml, formatDateTime } from '../utils.js';
 import { renderEmpty } from '../renderState.js';
+import { showToast } from '../toastAndModal.js';
+import { exportActivityLog } from '../csv.js';
 
 const TYPE_OPTIONS = [
-  { value: 'All', label: 'All activity' },
+  { value: 'All', label: 'All' },
+  { value: 'order', label: 'Orders' },
   { value: 'product', label: 'Products' },
   { value: 'inventory', label: 'Inventory' },
-  { value: 'order', label: 'Orders' },
-  { value: 'system', label: 'System' },
 ];
 
 function activityItem(activity) {
   return `
-    <li class="timeline-item">
-      <p>
-        <span class="badge badge-neutral">${escapeHtml(activity.type)}</span>
-        ${escapeHtml(activity.description)}
-      </p>
-      <time datetime="${escapeHtml(activity.timestamp)}">${escapeHtml(formatDateTime(activity.timestamp))}</time>
+    <li class="activity-item">
+      <span class="activity-type-dot type-${escapeHtml(activity.type)}" aria-hidden="true"></span>
+      <div class="activity-item-main">
+        <div class="activity-item-top">
+          <span class="badge badge-neutral">${escapeHtml(activity.type)}</span>
+          <time datetime="${escapeHtml(activity.timestamp)}">${escapeHtml(formatDateTime(activity.timestamp))}</time>
+        </div>
+        <p>${escapeHtml(activity.description)}</p>
+      </div>
     </li>
   `;
 }
@@ -26,49 +30,47 @@ export function mountActivity(root) {
   if (!root) return;
 
   root.innerHTML = `
-    <div class="section-heading">
-      <div>
-        <h1>Activity Log</h1>
-        <p class="muted">Every product, inventory and order change in one place.</p>
-      </div>
-      <span class="pill pill-ok" id="activity-count">0 entries</span>
-    </div>
-
     <div class="toolbar">
       <div class="field grow">
         <label for="activity-search">Search</label>
         <input id="activity-search" class="input" type="search" placeholder="Search activity..." autocomplete="off" />
       </div>
-      <div class="field">
-        <label for="activity-type">Type</label>
-        <select id="activity-type" class="input">
-          ${TYPE_OPTIONS.map(
-            (option) => `<option value="${option.value}">${option.label}</option>`,
-          ).join('')}
-        </select>
-      </div>
     </div>
 
-    <section class="card">
-      <ul id="activity-list" class="timeline"></ul>
+    <section class="card panel">
+      <div class="card-head">
+        <div>
+          <h2>Recent activity</h2>
+          <p class="muted">Newest first.</p>
+        </div>
+        <div class="segmented" id="activity-types" aria-label="Activity type filter">
+          ${TYPE_OPTIONS.map(
+            (option, index) =>
+              `<button type="button" class="seg-pill${index === 0 ? ' is-active' : ''}" data-type="${option.value}">${option.label}</button>`,
+          ).join('')}
+        </div>
+      </div>
+      <ul id="activity-list" class="activity-feed activity-feed-lg"></ul>
       <div id="activity-empty" hidden></div>
+      <p class="list-footnote" id="activity-count">0 entries</p>
     </section>
   `;
 
   const searchInput = root.querySelector('#activity-search');
-  const typeSelect = root.querySelector('#activity-type');
+  const typePills = root.querySelector('#activity-types');
   const list = root.querySelector('#activity-list');
   const empty = root.querySelector('#activity-empty');
   const count = root.querySelector('#activity-count');
 
+  let activeType = 'All';
+
   function render() {
     const term = searchInput.value.trim().toLowerCase();
-    const type = typeSelect.value;
     const allActivities = getActivities();
     const hasActivities = allActivities.length > 0;
 
     const activities = allActivities.filter((activity) => {
-      const matchesType = type === 'All' || activity.type === type;
+      const matchesType = activeType === 'All' || activity.type === activeType;
       const matchesSearch =
         !term ||
         activity.description.toLowerCase().includes(term) ||
@@ -95,15 +97,36 @@ export function mountActivity(root) {
   }
 
   searchInput.addEventListener('input', render);
-  typeSelect.addEventListener('change', render);
+  typePills.addEventListener('click', (event) => {
+    const pill = event.target.closest('[data-type]');
+    if (!pill) return;
+
+    activeType = pill.dataset.type;
+    typePills.querySelectorAll('[data-type]').forEach((button) => {
+      button.classList.toggle('is-active', button === pill);
+    });
+    render();
+  });
+
   empty.addEventListener('click', (event) => {
     const button = event.target.closest('[data-empty-action]');
     if (!button) return;
 
     if (button.dataset.emptyAction === 'clear-filters') {
       searchInput.value = '';
-      typeSelect.value = 'All';
+      activeType = 'All';
+      typePills.querySelectorAll('[data-type]').forEach((pill) => {
+        pill.classList.toggle('is-active', pill.dataset.type === 'All');
+      });
       render();
+    }
+  });
+
+  window.addEventListener('stockflow:view-action', (event) => {
+    if (root.hidden) return;
+    if (event.detail?.action === 'export-csv') {
+      const count = exportActivityLog();
+      showToast(`Exported ${count} activit${count === 1 ? 'y' : 'ies'}.`);
     }
   });
 

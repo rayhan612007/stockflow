@@ -7,10 +7,16 @@ import {
   listProducts,
   removeProduct,
 } from '../productService.js';
+import { decreaseStock, increaseStock } from '../inventoryService.js';
 import { subscribe } from '../state.js';
 import { escapeHtml, formatCurrency } from '../utils.js';
 import { confirmAction, showToast } from '../toastAndModal.js';
 import { renderEmpty } from '../renderState.js';
+import {
+  downloadProductTemplate,
+  exportProductCatalog,
+  importProductsCsv,
+} from '../csv.js';
 
 function stockBadge(product) {
   if (product.stock === 0) {
@@ -33,10 +39,12 @@ function productRow(product) {
       </td>
       <td><span class="badge badge-neutral">${escapeHtml(product.category)}</span></td>
       <td class="align-right">${formatCurrency(product.price)}</td>
-      <td class="align-right">${stockBadge(product)}</td>
+      <td>${stockBadge(product)}</td>
+      <td class="align-right">${product.lowStockThreshold}</td>
       <td class="align-right">
         <div class="row-actions">
           <button class="btn btn-ghost btn-sm" type="button" data-action="edit" data-id="${product.id}">Edit</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="adjust" data-id="${product.id}">Adjust</button>
           <button class="btn btn-danger btn-sm" type="button" data-action="delete" data-id="${product.id}">Delete</button>
         </div>
       </td>
@@ -48,14 +56,6 @@ export function mountProducts(root) {
   if (!root) return;
 
   root.innerHTML = `
-    <div class="section-heading">
-      <div>
-        <h1>Products</h1>
-        <p class="muted">Add, edit and organize your catalog.</p>
-      </div>
-      <button class="btn btn-primary" type="button" data-action="add">Add product</button>
-    </div>
-
     <div class="toolbar">
       <div class="field grow">
         <label for="product-search">Search</label>
@@ -90,7 +90,8 @@ export function mountProducts(root) {
               <th>Product</th>
               <th>Category</th>
               <th class="align-right">Price</th>
-              <th class="align-right">Stock</th>
+              <th>Stock</th>
+              <th class="align-right">Threshold</th>
               <th class="align-right">Actions</th>
             </tr>
           </thead>
@@ -148,6 +149,65 @@ export function mountProducts(root) {
         </footer>
       </form>
     </dialog>
+
+    <dialog id="import-dialog" class="dialog">
+      <form id="import-form" method="dialog" novalidate>
+        <header class="dialog-head">
+          <div>
+            <h2>Import products from CSV</h2>
+            <p class="muted">Required columns: name, sku, category, price, stock, threshold.</p>
+          </div>
+          <button class="icon-btn" type="button" data-close aria-label="Close">&times;</button>
+        </header>
+        <div class="dialog-body">
+          <p id="import-error" class="form-error" hidden></p>
+          <label class="file-drop" for="import-file">
+            <strong>Choose a CSV file</strong>
+            <span class="muted">Existing SKUs are skipped automatically.</span>
+            <input id="import-file" name="file" type="file" accept=".csv,text/csv" />
+          </label>
+          <button class="text-link" type="button" data-action="download-template">Download template</button>
+        </div>
+        <footer class="dialog-actions">
+          <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+          <button class="btn btn-primary" type="submit">Import products</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="product-adjust-dialog" class="dialog">
+      <form id="product-adjust-form" method="dialog" novalidate>
+        <header class="dialog-head">
+          <h2>Adjust stock</h2>
+          <button class="icon-btn" type="button" data-close aria-label="Close">&times;</button>
+        </header>
+        <div class="dialog-body">
+          <p id="product-adjust-product" class="muted"></p>
+          <p id="product-adjust-error" class="form-error" hidden></p>
+          <div class="form-grid">
+            <div class="field">
+              <label for="product-adjust-mode">Action</label>
+              <select id="product-adjust-mode" name="mode" class="input">
+                <option value="increase">Increase</option>
+                <option value="decrease">Decrease</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="product-adjust-quantity">Quantity</label>
+              <input id="product-adjust-quantity" name="quantity" class="input" type="number" min="1" step="1" value="1" />
+            </div>
+            <div class="field span-2">
+              <label for="product-adjust-reason">Reason</label>
+              <input id="product-adjust-reason" name="reason" class="input" type="text" placeholder="e.g. Supplier delivery" />
+            </div>
+          </div>
+        </div>
+        <footer class="dialog-actions">
+          <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+          <button class="btn btn-primary" type="submit">Save adjustment</button>
+        </footer>
+      </form>
+    </dialog>
   `;
 
   const searchInput = root.querySelector('#product-search');
@@ -162,7 +222,18 @@ export function mountProducts(root) {
   const dialogTitle = root.querySelector('#dialog-title');
   const categoryOptions = root.querySelector('#category-options');
 
+  const importDialog = root.querySelector('#import-dialog');
+  const importForm = root.querySelector('#import-form');
+  const importError = root.querySelector('#import-error');
+  const importFile = root.querySelector('#import-file');
+
+  const adjustDialog = root.querySelector('#product-adjust-dialog');
+  const adjustForm = root.querySelector('#product-adjust-form');
+  const adjustProduct = root.querySelector('#product-adjust-product');
+  const adjustError = root.querySelector('#product-adjust-error');
+
   let editingId = null;
+  let adjustingId = null;
 
   const field = (name) => form.elements.namedItem(name);
 
@@ -270,6 +341,65 @@ export function mountProducts(root) {
     showToast(editingId ? 'Product updated.' : 'Product added.');
   }
 
+  function openAdjust(product) {
+    adjustingId = product.id;
+    adjustProduct.textContent = `${product.name} - ${product.stock} in stock`;
+    adjustForm.reset();
+    adjustError.hidden = true;
+    adjustError.textContent = '';
+    adjustDialog.showModal();
+  }
+
+  function submitAdjust(event) {
+    event.preventDefault();
+    adjustError.hidden = true;
+    adjustError.textContent = '';
+
+    const mode = adjustForm.elements.namedItem('mode').value;
+    const quantity = adjustForm.elements.namedItem('quantity').value;
+    const reason =
+      adjustForm.elements.namedItem('reason').value.trim() || 'Manual adjustment';
+
+    const result =
+      mode === 'decrease'
+        ? decreaseStock(adjustingId, quantity, reason)
+        : increaseStock(adjustingId, quantity, reason);
+
+    if (!result.ok) {
+      adjustError.textContent = result.error;
+      adjustError.hidden = false;
+      return;
+    }
+
+    adjustDialog.close();
+    showToast(mode === 'decrease' ? 'Stock decreased.' : 'Stock increased.');
+  }
+
+  async function submitImport(event) {
+    event.preventDefault();
+    importError.hidden = true;
+    importError.textContent = '';
+
+    const file = importFile.files?.[0];
+    if (!file) {
+      importError.textContent = 'Choose a CSV file to import.';
+      importError.hidden = false;
+      return;
+    }
+
+    const result = importProductsCsv(await file.text());
+    if (!result.ok) {
+      importError.textContent = result.error;
+      importError.hidden = false;
+      return;
+    }
+
+    importDialog.close();
+    const skipped = result.skipped ? `, ${result.skipped} skipped` : '';
+    const failed = result.failed ? `, ${result.failed} failed` : '';
+    showToast(`Imported ${result.imported} product${result.imported === 1 ? '' : 's'}${skipped}${failed}.`);
+  }
+
   async function handleRowAction(event) {
     const button = event.target.closest('button[data-action]');
     if (!button) return;
@@ -279,6 +409,11 @@ export function mountProducts(root) {
 
     if (button.dataset.action === 'edit') {
       openDialog(product);
+      return;
+    }
+
+    if (button.dataset.action === 'adjust') {
+      openAdjust(product);
       return;
     }
 
@@ -295,7 +430,9 @@ export function mountProducts(root) {
     }
   }
 
-  root.querySelector('[data-action="add"]').addEventListener('click', () => openDialog());
+  root
+    .querySelector('[data-action="download-template"]')
+    .addEventListener('click', downloadProductTemplate);
 
   [searchInput, categorySelect, sortSelect, directionSelect].forEach((control) => {
     control.addEventListener('input', renderRows);
@@ -303,6 +440,8 @@ export function mountProducts(root) {
   });
 
   form.addEventListener('submit', submitForm);
+  importForm.addEventListener('submit', submitImport);
+  adjustForm.addEventListener('submit', submitAdjust);
   rows.addEventListener('click', handleRowAction);
   empty.addEventListener('click', (event) => {
     const button = event.target.closest('[data-empty-action]');
@@ -316,6 +455,25 @@ export function mountProducts(root) {
 
     if (button.dataset.emptyAction === 'add') {
       openDialog();
+    }
+  });
+
+  window.addEventListener('stockflow:view-action', (event) => {
+    if (root.hidden) return;
+    const action = event.detail?.action;
+    if (action === 'add-product') {
+      openDialog();
+      return;
+    }
+    if (action === 'import-csv') {
+      importForm.reset();
+      importError.hidden = true;
+      importDialog.showModal();
+      return;
+    }
+    if (action === 'export-csv') {
+      const count = exportProductCatalog();
+      showToast(`Exported ${count} product${count === 1 ? '' : 's'}.`);
     }
   });
 

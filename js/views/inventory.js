@@ -1,4 +1,4 @@
-import { getProducts, subscribe } from '../state.js';
+import { getInventoryLogs, getProducts, subscribe } from '../state.js';
 import {
   STOCK_STATUS,
   decreaseStock,
@@ -6,9 +6,10 @@ import {
   increaseStock,
   updateLowStockThreshold,
 } from '../inventoryService.js';
-import { escapeHtml } from '../utils.js';
+import { escapeHtml, formatDate } from '../utils.js';
 import { showToast } from '../toastAndModal.js';
 import { renderEmpty } from '../renderState.js';
+import { exportInventoryLevels, exportStockHistory } from '../csv.js';
 
 const STATUS_LABELS = {
   [STOCK_STATUS.IN_STOCK]: 'In stock',
@@ -36,9 +37,9 @@ function inventoryRow(product) {
           <span class="sku">${escapeHtml(product.sku)}</span>
         </div>
       </td>
-      <td>${statusBadge(product)}</td>
       <td class="align-right"><strong>${product.stock}</strong></td>
       <td class="align-right">${product.lowStockThreshold}</td>
+      <td>${statusBadge(product)}</td>
       <td class="align-right">
         <div class="row-actions">
           <button class="btn btn-ghost btn-sm" type="button" data-action="adjust" data-id="${product.id}">Adjust</button>
@@ -49,30 +50,57 @@ function inventoryRow(product) {
   `;
 }
 
+function historyRow(log, product) {
+  const positive = Number(log.quantity) >= 0;
+  return `
+    <tr>
+      <td class="nowrap">${escapeHtml(formatDate(log.timestamp))}</td>
+      <td>
+        <div class="product-cell">
+          <strong>${escapeHtml(product?.name || 'Deleted product')}</strong>
+          <span class="sku">${escapeHtml(product?.sku || '')}</span>
+        </div>
+      </td>
+      <td class="align-right">
+        <span class="stock-change ${positive ? 'is-positive' : 'is-negative'}">${positive ? '+' : ''}${log.quantity}</span>
+      </td>
+      <td class="muted">${escapeHtml(log.reason)}</td>
+    </tr>
+  `;
+}
+
 export function mountInventory(root) {
   if (!root) return;
 
   root.innerHTML = `
-    <div class="section-heading">
-      <div>
-        <h1>Inventory</h1>
-        <p class="muted">Monitor stock levels and keep quantities accurate.</p>
-      </div>
-    </div>
-
-    <div class="stat-grid">
+    <div class="stat-grid stat-grid-3">
       <article class="stat-card">
-        <span class="stat-label">Units in stock</span>
-        <strong class="stat-value" id="inv-units">0</strong>
-        <span class="stat-hint">Across all products</span>
+        <div class="stat-card-top">
+          <span class="stat-icon stat-icon-green">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>
+          </span>
+          <span class="stat-label">In stock</span>
+        </div>
+        <strong class="stat-value" id="inv-in">0</strong>
+        <span class="stat-hint">Healthy products</span>
       </article>
       <article class="stat-card">
-        <span class="stat-label">Low stock</span>
+        <div class="stat-card-top">
+          <span class="stat-icon stat-icon-orange">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 4.2 2.7 17.5A1.8 1.8 0 0 0 4.3 20h15.4a1.8 1.8 0 0 0 1.6-2.5L13.7 4.2a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+          </span>
+          <span class="stat-label">Low stock</span>
+        </div>
         <strong class="stat-value" id="inv-low">0</strong>
         <span class="stat-hint">At or below threshold</span>
       </article>
       <article class="stat-card">
-        <span class="stat-label">Out of stock</span>
+        <div class="stat-card-top">
+          <span class="stat-icon stat-icon-red">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>
+          </span>
+          <span class="stat-label">Out of stock</span>
+        </div>
         <strong class="stat-value" id="inv-out">0</strong>
         <span class="stat-hint">Needs restocking</span>
       </article>
@@ -99,23 +127,26 @@ export function mountInventory(root) {
       </div>
     </div>
 
-    <div class="filter-row">
-      <div class="segmented" id="inv-status-pills" aria-label="Stock filter">
-        <button type="button" class="seg-pill is-active" data-status="All">All</button>
-        <button type="button" class="seg-pill" data-status="${STOCK_STATUS.LOW_STOCK}">Low stock</button>
-        <button type="button" class="seg-pill" data-status="${STOCK_STATUS.OUT_OF_STOCK}">Out of stock</button>
+    <section class="card panel">
+      <div class="card-head">
+        <div>
+          <h2>Stock levels</h2>
+          <p class="muted">Adjust quantities and low-stock thresholds.</p>
+        </div>
+        <div class="segmented" id="inv-status-pills" aria-label="Stock filter">
+          <button type="button" class="seg-pill is-active" data-status="All">All</button>
+          <button type="button" class="seg-pill" data-status="${STOCK_STATUS.LOW_STOCK}">Low stock</button>
+          <button type="button" class="seg-pill" data-status="${STOCK_STATUS.OUT_OF_STOCK}">Out of stock</button>
+        </div>
       </div>
-    </div>
-
-    <div class="card table-card">
       <div class="table-wrap">
         <table class="table">
           <thead>
             <tr>
               <th>Product</th>
-              <th>Status</th>
               <th class="align-right">Stock</th>
               <th class="align-right">Threshold</th>
+              <th>Status</th>
               <th class="align-right">Actions</th>
             </tr>
           </thead>
@@ -123,7 +154,31 @@ export function mountInventory(root) {
         </table>
       </div>
       <div id="inv-empty" hidden></div>
-    </div>
+    </section>
+
+    <section class="card panel">
+      <div class="card-head">
+        <div>
+          <h2>Stock adjustment history</h2>
+          <p class="muted">Most recent changes first.</p>
+        </div>
+        <button class="text-link" type="button" data-action="export-history">Export history</button>
+      </div>
+      <div class="table-wrap">
+        <table class="table table-compact">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Product</th>
+              <th class="align-right">Change</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody id="history-rows"></tbody>
+        </table>
+      </div>
+      <div id="history-empty" hidden></div>
+    </section>
 
     <dialog id="adjust-dialog" class="dialog">
       <form id="adjust-form" method="dialog" novalidate>
@@ -187,9 +242,11 @@ export function mountInventory(root) {
   const directionSelect = root.querySelector('#inv-direction');
   const rows = root.querySelector('#inv-rows');
   const empty = root.querySelector('#inv-empty');
-  const units = root.querySelector('#inv-units');
+  const inCount = root.querySelector('#inv-in');
   const lowCount = root.querySelector('#inv-low');
   const outCount = root.querySelector('#inv-out');
+  const historyRows = root.querySelector('#history-rows');
+  const historyEmpty = root.querySelector('#history-empty');
 
   const adjustDialog = root.querySelector('#adjust-dialog');
   const adjustForm = root.querySelector('#adjust-form');
@@ -240,7 +297,9 @@ export function mountInventory(root) {
 
   function renderStats() {
     const products = getProducts();
-    const totalUnits = products.reduce((sum, product) => sum + product.stock, 0);
+    const inStockCount = products.filter(
+      (product) => getStockStatus(product) === STOCK_STATUS.IN_STOCK,
+    ).length;
     const lowStockCount = products.filter(
       (product) => getStockStatus(product) === STOCK_STATUS.LOW_STOCK,
     ).length;
@@ -248,7 +307,7 @@ export function mountInventory(root) {
       (product) => getStockStatus(product) === STOCK_STATUS.OUT_OF_STOCK,
     ).length;
 
-    units.textContent = totalUnits;
+    inCount.textContent = inStockCount;
     lowCount.textContent = lowStockCount;
     outCount.textContent = outOfStockCount;
   }
@@ -274,9 +333,23 @@ export function mountInventory(root) {
         ]);
   }
 
+  function renderHistory() {
+    const logs = getInventoryLogs().slice(0, 8);
+    const products = new Map(getProducts().map((product) => [product.id, product]));
+
+    historyRows.innerHTML = logs.map((log) => historyRow(log, products.get(log.productId))).join('');
+    historyEmpty.hidden = logs.length > 0;
+    historyEmpty.innerHTML = logs.length
+      ? ''
+      : renderEmpty('No stock changes yet.', 'Adjustments will appear here.', [
+          { label: 'View products', view: 'products' },
+        ]);
+  }
+
   function render() {
     renderStats();
     renderRows();
+    renderHistory();
   }
 
   function showError(node, message) {
@@ -353,6 +426,19 @@ export function mountInventory(root) {
     if (button.dataset.action === 'adjust') openAdjust(product);
     if (button.dataset.action === 'threshold') openThreshold(product);
   }
+
+  root.querySelector('[data-action="export-history"]').addEventListener('click', () => {
+    const count = exportStockHistory();
+    showToast(`Exported ${count} adjustment${count === 1 ? '' : 's'}.`);
+  });
+
+  window.addEventListener('stockflow:view-action', (event) => {
+    if (root.hidden) return;
+    if (event.detail?.action === 'export-csv') {
+      const count = exportInventoryLevels();
+      showToast(`Exported ${count} product${count === 1 ? '' : 's'}.`);
+    }
+  });
 
   searchInput.addEventListener('input', renderRows);
   sortSelect.addEventListener('change', renderRows);

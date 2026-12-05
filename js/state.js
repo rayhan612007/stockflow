@@ -243,12 +243,21 @@ export function resetDemo() {
   renderAll();
 }
 
+export function clearAllData() {
+  state = { products: [], inventoryLogs: [], orders: [], activities: [] };
+  commit();
+}
+
 export function getProducts() {
   return state.products;
 }
 
 export function getOrders() {
   return state.orders;
+}
+
+export function getInventoryLogs() {
+  return state.inventoryLogs;
 }
 
 export function getActivities(limit = null) {

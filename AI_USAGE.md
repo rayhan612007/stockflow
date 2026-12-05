@@ -15,3 +15,5 @@
 
 5. Activity Log & Dynamic Dashboard Analytics
 > "Write activityService.js and analytics.js in ES6 modules. activityService should record product updates, inventory adjustments, order creation, status changes, and cancellations with descriptions and timestamps. analytics.js should dynamically compute total products, total orders, revenue (excluding cancelled orders), low-stock count, recent orders, and top-selling products by quantity sold."
+6. Responsive UI, Modals, Toasts & States
+> "Build the UI layer (toastAndModal.js and render*.js modules) plus responsive CSS3 styles for desktop, tablet, and mobile. Include loading and empty states, success/error toast notifications, confirmation modals before deleting products or cancelling orders, and event delegation in app.js."

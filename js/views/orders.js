@@ -7,7 +7,9 @@ import {
   listOrders,
   updateOrderStatus,
 } from '../orderService.js';
-import { escapeHtml, formatCurrency, formatDateTime, showToast } from '../utils.js';
+import { escapeHtml, formatCurrency, formatDateTime } from '../utils.js';
+import { confirmAction, showToast } from '../toastAndModal.js';
+import { renderEmpty } from '../renderState.js';
 
 const STATUS_BADGE = {
   Pending: 'badge-warning',
@@ -127,7 +129,7 @@ export function mountOrders(root) {
           <tbody id="order-rows"></tbody>
         </table>
       </div>
-      <p id="order-empty" class="empty-state" hidden>No orders match your filters.</p>
+      <div id="order-empty" hidden></div>
     </div>
 
     <dialog id="order-dialog" class="dialog">
@@ -270,6 +272,9 @@ export function mountOrders(root) {
     const orders = findOrders({ search: searchInput.value, status: statusSelect.value });
     rows.innerHTML = orders.map(orderRow).join('');
     empty.hidden = orders.length > 0;
+    empty.innerHTML = orders.length
+      ? ''
+      : renderEmpty('No orders match your filters.', 'Try another search or status.');
   }
 
   function render() {
@@ -331,9 +336,9 @@ export function mountOrders(root) {
     `;
     detailItems.innerHTML = order.items.map(detailItemRow).join('');
 
-    detailStatus.innerHTML = ORDER_STATUSES.map(
-      (status) => `<option value="${status}">${status}</option>`,
-    ).join('');
+    detailStatus.innerHTML = ORDER_STATUSES.filter((status) => status !== 'Cancelled')
+      .map((status) => `<option value="${status}">${status}</option>`)
+      .join('');
     detailStatus.value = order.status;
 
     const locked = order.status === 'Completed' || order.status === 'Cancelled';
@@ -358,8 +363,13 @@ export function mountOrders(root) {
     showToast('Order status updated.');
   }
 
-  function cancelActiveOrder() {
-    if (!window.confirm('Cancel this order and restore its stock?')) return;
+  async function cancelActiveOrder() {
+    const confirmed = await confirmAction({
+      title: 'Cancel order',
+      message: 'Cancel this order and restore its stock?',
+      confirmLabel: 'Cancel order',
+    });
+    if (!confirmed) return;
 
     const result = cancelOrder(activeOrderId);
     if (!result.ok) {
@@ -371,7 +381,7 @@ export function mountOrders(root) {
     showToast('Order cancelled and stock restored.');
   }
 
-  function handleRowAction(event) {
+  async function handleRowAction(event) {
     const button = event.target.closest('button[data-action]');
     if (!button) return;
 
@@ -384,7 +394,13 @@ export function mountOrders(root) {
     }
 
     if (button.dataset.action === 'cancel') {
-      if (!window.confirm('Cancel this order and restore its stock?')) return;
+      const confirmed = await confirmAction({
+        title: 'Cancel order',
+        message: `Cancel order ${order.id} and restore its stock?`,
+        confirmLabel: 'Cancel order',
+      });
+      if (!confirmed) return;
+
       const result = cancelOrder(order.id);
       showToast(result.ok ? 'Order cancelled.' : result.error, result.ok ? 'success' : 'error');
     }
@@ -407,16 +423,6 @@ export function mountOrders(root) {
 
   rows.addEventListener('click', handleRowAction);
   orderForm.addEventListener('submit', submitCreate);
-
-  root.querySelectorAll('[data-close]').forEach((button) => {
-    button.addEventListener('click', () => button.closest('dialog').close());
-  });
-
-  [orderDialog, detailDialog].forEach((dialog) => {
-    dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) dialog.close();
-    });
-  });
 
   subscribe(render);
   render();

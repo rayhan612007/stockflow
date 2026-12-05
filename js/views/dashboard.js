@@ -2,6 +2,7 @@ import { getActivities, subscribe } from '../state.js';
 import { getLowStockProducts, getOutOfStockProducts } from '../inventoryService.js';
 import { getAnalytics } from '../analytics.js';
 import { escapeHtml, formatCurrency, formatDateTime } from '../utils.js';
+import { renderEmpty } from '../renderState.js';
 
 function statusClass(status) {
   return `status status-${String(status).toLowerCase()}`;
@@ -19,7 +20,7 @@ function statCard(label, value, hint) {
 
 function renderRecentOrders(orders) {
   if (!orders.length) {
-    return '<p class="empty-state">No orders yet.</p>';
+    return renderEmpty('No orders yet.', 'New orders will appear here.');
   }
 
   return `
@@ -45,7 +46,7 @@ function renderRecentOrders(orders) {
 
 function renderTopSellers(sellers) {
   if (!sellers.length) {
-    return '<p class="empty-state">No sales recorded yet.</p>';
+    return renderEmpty('No sales recorded yet.', 'Sales will be ranked here.');
   }
 
   return `
@@ -68,7 +69,7 @@ function renderTopSellers(sellers) {
 
 function renderStockAlerts(lowStock, outOfStock) {
   if (!lowStock.length && !outOfStock.length) {
-    return '<p class="empty-state">All products are healthy.</p>';
+    return renderEmpty('All products are healthy.', 'No stock alerts right now.');
   }
 
   const rows = [
@@ -99,7 +100,7 @@ function renderStockAlerts(lowStock, outOfStock) {
 
 function renderActivities(activities) {
   if (!activities.length) {
-    return '<p class="empty-state">No activity recorded yet.</p>';
+    return renderEmpty('No activity recorded yet.', 'Actions will be logged here.');
   }
 
   return `

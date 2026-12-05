@@ -7,7 +7,9 @@ import {
   removeProduct,
 } from '../productService.js';
 import { subscribe } from '../state.js';
-import { escapeHtml, formatCurrency, showToast } from '../utils.js';
+import { escapeHtml, formatCurrency } from '../utils.js';
+import { confirmAction, showToast } from '../toastAndModal.js';
+import { renderEmpty } from '../renderState.js';
 
 function stockBadge(product) {
   if (product.stock === 0) {
@@ -94,7 +96,7 @@ export function mountProducts(root) {
           <tbody id="product-rows"></tbody>
         </table>
       </div>
-      <p id="product-empty" class="empty-state" hidden>No products match your filters.</p>
+      <div id="product-empty" hidden></div>
     </div>
 
     <dialog id="product-dialog" class="dialog">
@@ -190,6 +192,9 @@ export function mountProducts(root) {
   function renderRows() {
     const products = findProducts(currentFilters());
     empty.hidden = products.length > 0;
+    empty.innerHTML = products.length
+      ? ''
+      : renderEmpty('No products match your filters.', 'Try a different search or category.');
     rows.innerHTML = products.map(productRow).join('');
   }
 
@@ -229,10 +234,6 @@ export function mountProducts(root) {
     field('name').focus();
   }
 
-  function closeDialog() {
-    dialog.close();
-  }
-
   function submitForm(event) {
     event.preventDefault();
     clearErrors();
@@ -256,7 +257,7 @@ export function mountProducts(root) {
     showToast(editingId ? 'Product updated.' : 'Product added.');
   }
 
-  function handleRowAction(event) {
+  async function handleRowAction(event) {
     const button = event.target.closest('button[data-action]');
     if (!button) return;
 
@@ -269,16 +270,19 @@ export function mountProducts(root) {
     }
 
     if (button.dataset.action === 'delete') {
-      if (!window.confirm(`Delete "${product.name}"? This cannot be undone.`)) return;
+      const confirmed = await confirmAction({
+        title: 'Delete product',
+        message: `Delete "${product.name}"? This cannot be undone.`,
+        confirmLabel: 'Delete product',
+      });
+      if (!confirmed) return;
+
       const result = removeProduct(product.id);
       showToast(result.ok ? 'Product deleted.' : result.error, result.ok ? 'success' : 'error');
     }
   }
 
   root.querySelector('[data-action="add"]').addEventListener('click', () => openDialog());
-  root
-    .querySelectorAll('[data-action="close"]')
-    .forEach((button) => button.addEventListener('click', closeDialog));
 
   [searchInput, categorySelect, sortSelect, directionSelect].forEach((control) => {
     control.addEventListener('input', renderRows);
@@ -287,9 +291,6 @@ export function mountProducts(root) {
 
   form.addEventListener('submit', submitForm);
   rows.addEventListener('click', handleRowAction);
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) closeDialog();
-  });
 
   subscribe(() => {
     renderCategories();

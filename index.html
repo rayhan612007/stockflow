@@ -69,9 +69,15 @@
             </svg>
             <span>Orders</span>
           </button>
+          <button class="nav-link" type="button" data-view="activity">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12h4l3 8 4-16 3 8h4" />
+            </svg>
+            <span>Activity</span>
+          </button>
         </nav>
 
-        <div class="sidebar-footer">Inventory &amp; Orders</div>
+        <div class="sidebar-footer">Inventory &middot; Orders &middot; Activity</div>
       </aside>
 
       <main class="layout">
@@ -79,6 +85,7 @@
         <section id="products" class="view" hidden></section>
         <section id="inventory" class="view" hidden></section>
         <section id="orders" class="view" hidden></section>
+        <section id="activity" class="view" hidden></section>
       </main>
     </div>
     <script type="module" src="js/app.js"></script>

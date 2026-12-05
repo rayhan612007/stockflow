@@ -6,7 +6,9 @@ import {
   increaseStock,
   updateLowStockThreshold,
 } from '../inventoryService.js';
-import { escapeHtml, showToast } from '../utils.js';
+import { escapeHtml } from '../utils.js';
+import { showToast } from '../toastAndModal.js';
+import { renderEmpty } from '../renderState.js';
 
 const STATUS_LABELS = {
   [STOCK_STATUS.IN_STOCK]: 'In stock',
@@ -120,7 +122,7 @@ export function mountInventory(root) {
           <tbody id="inv-rows"></tbody>
         </table>
       </div>
-      <p id="inv-empty" class="empty-state" hidden>No products match your filters.</p>
+      <div id="inv-empty" hidden></div>
     </div>
 
     <dialog id="adjust-dialog" class="dialog">
@@ -255,6 +257,9 @@ export function mountInventory(root) {
     const products = filteredProducts();
     rows.innerHTML = products.map(inventoryRow).join('');
     empty.hidden = products.length > 0;
+    empty.innerHTML = products.length
+      ? ''
+      : renderEmpty('No products match your filters.', 'Try another search or stock filter.');
   }
 
   function render() {
@@ -352,19 +357,6 @@ export function mountInventory(root) {
   rows.addEventListener('click', handleAction);
   adjustForm.addEventListener('submit', submitAdjust);
   thresholdForm.addEventListener('submit', submitThreshold);
-
-  root.querySelectorAll('[data-close]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const dialog = button.closest('dialog');
-      dialog.close();
-    });
-  });
-
-  [adjustDialog, thresholdDialog].forEach((dialog) => {
-    dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) dialog.close();
-    });
-  });
 
   subscribe(render);
   render();

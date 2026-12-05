@@ -121,23 +121,6 @@ Demo data is seeded automatically on the first load when `localStorage` is empty
 
 ---
 
-## Screenshots
-
-| View | Preview |
-| --- | --- |
-| Dashboard | ![Dashboard](screenshots/dashboard.png) |
-| Dark Mode | ![Dark Mode](screenshots/dark-mode.png) |
-| Products | ![Products](screenshots/products.png) |
-| Inventory | ![Inventory](screenshots/inventory.png) |
-| Orders | ![Orders](screenshots/orders.png) |
-| Activity Log | ![Activity Log](screenshots/activity.png) |
-| Stock Alerts | ![Stock Alerts](screenshots/alerts.png) |
-| Export Report | ![Export Report](screenshots/export-report.png) |
-| Import CSV | ![Import CSV](screenshots/import-products.png) |
-| Mobile Dashboard | ![Mobile Dashboard](screenshots/mobile-dashboard.png) |
-| Mobile Navigation | ![Mobile Navigation](screenshots/mobile-nav.png) |
-
----
 
 ## AI Usage
 
